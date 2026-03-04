@@ -42,8 +42,13 @@ export default function App() {
   const [score, setScore] = useState(0);
   const [myId, setMyId] = useState<string>('');
   
+  // Room State
+  const [screen, setScreen] = useState<'menu' | 'customize' | 'game'>('menu');
+  const [roomId, setRoomId] = useState('');
+  const [roomInput, setRoomInput] = useState('');
+  const [roomError, setRoomError] = useState('');
+  
   // Customization State
-  const [isJoined, setIsJoined] = useState(false);
   const [playerName, setPlayerName] = useState('');
   const [playerColor, setPlayerColor] = useState(COLORS[0]);
   const [playerHat, setPlayerHat] = useState(HATS[0]);
@@ -138,7 +143,7 @@ export default function App() {
     });
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (!isJoined) return;
+      if (screen !== 'game') return;
       if (audioCtxRef.current?.state === 'suspended') audioCtxRef.current.resume();
       if (e.key === 'w' || e.key === 'ArrowUp') keys.current.w = true;
       if (e.key === 'a' || e.key === 'ArrowLeft') keys.current.a = true;
@@ -148,7 +153,7 @@ export default function App() {
     };
 
     const handleKeyUp = (e: KeyboardEvent) => {
-      if (!isJoined) return;
+      if (screen !== 'game') return;
       if (e.key === 'w' || e.key === 'ArrowUp') keys.current.w = false;
       if (e.key === 'a' || e.key === 'ArrowLeft') keys.current.a = false;
       if (e.key === 's' || e.key === 'ArrowDown') keys.current.s = false;
@@ -163,11 +168,11 @@ export default function App() {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
     };
-  }, []);
+  }, [screen]);
 
   // Game Loop
   useEffect(() => {
-    if (!isJoined) return;
+    if (screen !== 'game') return;
     
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -310,7 +315,7 @@ export default function App() {
     render(0);
 
     return () => cancelAnimationFrame(animationFrameId);
-  }, [myId, socket, isJoined]);
+  }, [myId, socket, screen]);
 
   // Handle Mobile Controls
   const handleInteract = () => {
@@ -326,6 +331,24 @@ export default function App() {
     keys.current[dir] = false;
   };
 
+  const handleCreateRoom = () => {
+    if (!socket) return;
+    socket.emit("createRoom", (response: { roomId: string }) => {
+      setRoomId(response.roomId);
+      setScreen('customize');
+    });
+  };
+
+  const handleJoinRoom = () => {
+    if (!roomInput.trim()) {
+      setRoomError('Oda kodu girin!');
+      return;
+    }
+    setRoomId(roomInput.toUpperCase());
+    setScreen('customize');
+    setRoomError('');
+  };
+
   const handleJoin = (e: React.FormEvent) => {
     e.preventDefault();
     if (!playerName.trim()) return;
@@ -333,21 +356,81 @@ export default function App() {
     if (audioCtxRef.current?.state === 'suspended') audioCtxRef.current.resume();
     
     if (socket) {
-      socket.emit('join', {
+      socket.emit('joinRoom', {
+        roomId,
         name: playerName.trim(),
         color: playerColor,
         hat: playerHat
+      }, (response: { success?: boolean, error?: string }) => {
+        if (response.error) {
+          setRoomError(response.error);
+          setScreen('menu');
+        } else {
+          setScreen('game');
+        }
       });
-      setIsJoined(true);
     }
   };
 
-  if (!isJoined) {
+  if (screen === 'menu') {
     return (
       <div className="w-full h-screen bg-stone-900 flex items-center justify-center p-4">
         <div className="bg-white rounded-3xl p-8 max-w-md w-full shadow-2xl">
-          <h1 className="text-3xl font-black text-center mb-2 text-stone-800">Bizim Market 🏪</h1>
-          <p className="text-center text-stone-500 mb-8 font-medium">Karakterini oluştur ve dükkana gir!</p>
+          <h1 className="text-4xl font-black text-center mb-2 text-stone-800">🏪 Bizim Market</h1>
+          <p className="text-center text-stone-500 mb-8 font-medium">Çok Oyunculu Mod</p>
+          
+          <div className="space-y-4">
+            <button 
+              onClick={handleCreateRoom}
+              className="w-full py-4 bg-blue-500 hover:bg-blue-600 text-white rounded-xl font-black text-lg transition-colors shadow-lg"
+            >
+              🎮 YENİ ODA OLUŞTUR
+            </button>
+            
+            <div className="relative">
+              <div className="absolute inset-0 flex items-center">
+                <div className="w-full border-t border-stone-300"></div>
+              </div>
+              <div className="relative flex justify-center text-sm">
+                <span className="px-4 bg-white text-stone-500 font-medium">veya</span>
+              </div>
+            </div>
+            
+            <div>
+              <input 
+                type="text" 
+                value={roomInput}
+                onChange={(e) => setRoomInput(e.target.value.toUpperCase())}
+                maxLength={6}
+                placeholder="ODA KODU GİR"
+                className="w-full px-4 py-3 rounded-xl border-2 border-stone-200 focus:border-emerald-500 focus:ring-0 outline-none transition-colors text-lg font-bold text-center uppercase"
+              />
+              {roomError && <p className="text-red-500 text-sm mt-2 text-center font-medium">{roomError}</p>}
+            </div>
+            
+            <button 
+              onClick={handleJoinRoom}
+              className="w-full py-4 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl font-black text-lg transition-colors shadow-lg"
+            >
+              🚪 ODAYA KATIL
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (screen === 'customize') {
+    return (
+      <div className="w-full h-screen bg-stone-900 flex items-center justify-center p-4">
+        <div className="bg-white rounded-3xl p-8 max-w-md w-full shadow-2xl">
+          <div className="text-center mb-6">
+            <h1 className="text-3xl font-black text-stone-800 mb-2">Karakterini Oluştur</h1>
+            <div className="bg-emerald-100 text-emerald-800 px-4 py-2 rounded-xl inline-block">
+              <span className="font-bold">ODA KODU:</span> <span className="text-2xl font-black ml-2">{roomId}</span>
+            </div>
+            <p className="text-stone-500 text-sm mt-2 font-medium">Bu kodu arkadaşınla paylaş!</p>
+          </div>
           
           <form onSubmit={handleJoin} className="space-y-6">
             <div>
